@@ -8,7 +8,7 @@ Links used in every listing:
 - YouTube channel: https://www.youtube.com/@Little-Leap-Studios
 - Web version / marketing page: https://mkda.github.io/games/memory/
 - Privacy policy: https://mkda.github.io/games/memory/privacy.html
-- Support: https://github.com/mkda/games/issues
+- Support: https://www.littleleapstudios.com/ (from 1.1; 1.0 used https://github.com/mkda/games/issues)
 
 Wording rule: no "healing" or other health claims in store texts (stores can treat them as health claims). "Gentle" and "432 Hz" are fine. Inside the game, the credits keep the owner's wording.
 
@@ -79,7 +79,7 @@ memory,matching,pairs,kids,toddler,preschool,animals,cards,concentration,brain,l
   - Kids category rules met: no ads, no third-party analytics, no data collection; links outside the app (YouTube, album, privacy page) are behind a parental gate (the grown-ups sum).
 - Age rating questionnaire: all "None"; no unrestricted web access; no gambling, contests or user-generated content → **4+**.
 - **App Privacy:** "Data Not Collected".
-- Support URL: https://github.com/mkda/games/issues
+- Support URL: https://www.littleleapstudios.com/ (from 1.1)
 - Marketing URL: https://distrokid.com/hyperfollow/mkda/little-leap (album; owner rule). Alternative: the web version.
 - Privacy policy URL: https://mkda.github.io/games/memory/privacy.html
 - Copyright: © 2026 LittleLeap Studios

@@ -435,13 +435,28 @@ const NARR = {
 };
 const LINES = { ...NARR };
 for (const c of CAST) { LINES[c.id + "_name"] = `I'm ${c.name}!`; LINES[c.id + "_found"] = "You found me!"; }
-const voiceData = {}, voiceBuf = {};
-for (const id in LINES) fetch(`voices/${id}.mp3`).then(r => r.ok ? r.arrayBuffer() : null).then(b => { if (b) voiceData[id] = b; }).catch(() => {});
-async function decodeVoices() {
-  const a = audio(); if (!a) return;
-  await Promise.all(Object.keys(voiceData).map(id => voiceBuf[id] ? null :
-    new Promise(res => a.decodeAudioData(voiceData[id].slice(0), b => { voiceBuf[id] = b; res(); }, () => res()))));
+// Each friend's own recording is used whenever it can be loaded. A line that is missing is fetched and decoded
+// on demand (with retries), so a slow start on a device never falls back to the system voice for the friends.
+const voiceData = {}, voiceBuf = {}, voiceLoad = {};
+function loadVoice(id) {
+  if (voiceData[id]) return Promise.resolve(voiceData[id]);
+  if (!voiceLoad[id]) voiceLoad[id] = fetch(`voices/${id}.mp3`).then(r => r.ok ? r.arrayBuffer() : null)
+    .then(b => { if (b) voiceData[id] = b; else delete voiceLoad[id]; return b; })
+    .catch(() => { delete voiceLoad[id]; return null; });
+  return voiceLoad[id];
 }
+for (const id in LINES) loadVoice(id);
+function decodeVoice(id) {
+  const a = audio(); if (!a) return Promise.resolve(null);
+  if (voiceBuf[id]) return Promise.resolve(voiceBuf[id]);
+  return loadVoice(id).then(data => data && new Promise(res => {
+    // promise and callback forms, for older and newer WebKit
+    const ok = b => { voiceBuf[id] = b; res(b); }, bad = () => res(null);
+    try { const p = a.decodeAudioData(data.slice(0), ok, bad); if (p && p.then) p.then(ok, bad); } catch (e) { bad(); }
+  }));
+}
+async function decodeVoices() { await Promise.all(Object.keys(LINES).map(decodeVoice)); }
+const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
 let current = null, speaking = false;
 function stopVoice() { try { current?.stop(); } catch (e) {} current = null; if ("speechSynthesis" in window) speechSynthesis.cancel(); }
 function say(id) {
@@ -450,14 +465,24 @@ function say(id) {
     let done = false; const fin = () => { if (!done) { done = true; speaking = false; musicLevel(MUSIC_FULL); res(); } };
     if (!soundOn) { setTimeout(fin, 300 + text.length * 40); return; }
     stopVoice(); speaking = true; musicLevel(MUSIC_DUCK);
-    const a = audio(), buf = voiceBuf[id];
-    if (a && buf) {
+    const a = audio(), token = {}; current = token;
+    const play = buf => {
       const s = a.createBufferSource(); s.buffer = buf; s.connect(master); s.onended = fin; s.start(); current = s;
-      setTimeout(fin, buf.duration * 1000 + 1200); return;
-    }
-    if (!("speechSynthesis" in window)) { setTimeout(fin, 600 + text.length * 60); return; }
-    const u = new SpeechSynthesisUtterance(text); u.rate = 0.95; u.onend = fin; u.onerror = fin;
-    setTimeout(fin, 2000 + text.length * 120); speechSynthesis.speak(u);
+      setTimeout(fin, buf.duration * 1000 + 1200);
+    };
+    const system = () => {
+      if (!("speechSynthesis" in window)) { setTimeout(fin, 600 + text.length * 60); return; }
+      const u = new SpeechSynthesisUtterance(text); u.rate = 0.95; u.onend = fin; u.onerror = fin;
+      setTimeout(fin, 2000 + text.length * 120); speechSynthesis.speak(u);
+    };
+    if (a && voiceBuf[id]) return play(voiceBuf[id]);
+    if (!a || !LINES[id]) return system();
+    // not decoded yet: wait briefly for this friend's own recording instead of using the system voice
+    within(decodeVoice(id), 2500).then(buf => {
+      if (done) return;
+      if (current !== token) return fin();   // stopped or another line started meanwhile
+      buf ? play(buf) : system();
+    });
   });
 }
 
