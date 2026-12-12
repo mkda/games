@@ -48,7 +48,14 @@ def sub(path, pattern, repl, count=1):
 
 def setup():
     os.makedirs(os.path.dirname(REPO), exist_ok=True)
-    if os.path.isdir(os.path.join(REPO, ".git")): run("git pull --ff-only", cwd=REPO)
+    if os.path.isdir(os.path.join(REPO, ".git")):
+        before = open(__file__).read()
+        run("git pull --ff-only", cwd=REPO)
+        # the pull may bring a new VERSION/BUILD: restart with the new script so it isn't stamped with the old number
+        if os.environ.get("LL_SETUP_RESTARTED") != "1" and open(__file__).read() != before:
+            print("build_mac.py changed, restarting setup", flush=True)
+            os.environ["LL_SETUP_RESTARTED"] = "1"
+            os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), "setup"])
     else: run(f'git clone https://github.com/mkda/games "{REPO}"')
     run("npm install --no-audit --no-fund", cwd=APP, quiet=True)
     run("node prepare-www.js", cwd=APP)
