@@ -457,12 +457,13 @@ function decodeVoice(id) {
 }
 async function decodeVoices() { await Promise.all(Object.keys(LINES).map(decodeVoice)); }
 const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
-let current = null, speaking = false;
+let current = null, speaking = false, sayNow = 0;
 function stopVoice() { try { current?.stop(); } catch (e) {} current = null; if ("speechSynthesis" in window) speechSynthesis.cancel(); }
 function say(id) {
   const text = LINES[id] || id;
   return new Promise(res => {
-    let done = false; const fin = () => { if (!done) { done = true; speaking = false; musicLevel(MUSIC_FULL); res(); } };
+    const me = ++sayNow;   // a line cut short by a newer one must not bring the music back up over it
+    let done = false; const fin = () => { if (!done) { done = true; if (me === sayNow) { speaking = false; musicLevel(MUSIC_FULL); } res(); } };
     if (!soundOn) { setTimeout(fin, 300 + text.length * 40); return; }
     stopVoice(); speaking = true; musicLevel(MUSIC_DUCK);
     const a = audio(), token = {}; current = token;
@@ -636,7 +637,7 @@ function layout() {
 addEventListener("resize", () => { if (!$("game").hidden) layout(); });
 
 async function deal() {
-  gen++; first = null; lock = false; found = 0; misses = 0;
+  gen++; if (pending) { clearTimeout(pending.timer); pending = null; } first = null; lock = false; found = 0; misses = 0;
   show("game");
   playMusic("cheeky");
   const L = LEVELS[level];
@@ -661,41 +662,46 @@ async function deal() {
   if (!deal.told) { deal.told = true; await say("narr_start"); }
 }
 
+// Taps are never blocked by speech: a new tap cuts the current name short and says the newest card instead.
+// A missed pair stays visible for a moment; tapping another card in that moment turns the pair back at once.
+let tapSeq = 0, pending = null;
+const back = c => { c.classList.remove("sel", "nope"); if (!c.classList.contains("open")) c.classList.remove("up"); };
+function settleMiss() { if (!pending) return; const p = pending; pending = null; clearTimeout(p.timer); back(p.a); back(p.b); }
 $("board").addEventListener("click", async e => {
   const card = e.target.closest(".card");
   if (!card || lock || card.classList.contains("done")) return;
+  if (pending && (card === pending.a || card === pending.b)) return;   // the missed pair is about to turn back
+  settleMiss();
   const open = card.classList.contains("open");
   if (card === first) {                                     // tapping the picked card again puts it back
     if (open) { card.classList.remove("sel"); first = null; sfx.tap(); }
     return;
   }
-  const g = gen;
+  const g = gen, t = ++tapSeq, still = () => g === gen && t === tapSeq;
   if (open) sfx.tap(); else { card.classList.add("up"); sfx.flip(); }
   card.classList.add("sel");
   const id = card.dataset.id, key = card.dataset.key;
   if (!first) { first = card; say(id + "_name"); return; }
   const a = first; first = null;
-  const back = c => { c.classList.remove("sel", "nope"); if (!c.classList.contains("open")) c.classList.remove("up"); };
   if (a.dataset.key === key) {
-    lock = true;
-    await say(id + "_name"); if (g !== gen) return;
     a.classList.remove("sel"); card.classList.remove("sel");
     a.classList.add("done"); card.classList.add("done"); sfx.match(); sparkle(card); sparkle(a);
     found++; showTries();
-    await say(id + "_found"); if (g !== gen) return;
-    lock = false;
-    if (found === pairsNow()) win(g);
-  } else {
-    lock = true;
+    const last = found === pairsNow();
+    if (last) lock = true;                                  // the level is finished: let the friend speak, then celebrate
     await say(id + "_name"); if (g !== gen) return;
-    await sleep(500); if (g !== gen) return;
-    sfx.miss();
-    a.classList.add("nope"); card.classList.add("nope");
+    if (last || still()) await say(id + "_found"); if (g !== gen) return;
+    if (last) { lock = false; win(g); }
+  } else {
     misses++; showTries();
+    const p = pending = { a, b: card, timer: 0 };
+    p.timer = setTimeout(() => {                            // keep both cards visible, then turn them back
+      if (pending !== p || g !== gen) return;
+      sfx.miss(); a.classList.add("nope"); card.classList.add("nope");
+      p.timer = setTimeout(() => { if (pending === p) settleMiss(); }, 450);
+    }, 900);
+    await say(id + "_name"); if (!still()) return;
     if (misses % 3 === 0) say("narr_try");
-    await sleep(350); if (g !== gen) return;
-    back(a); back(card);
-    lock = false;
   }
 });
 
