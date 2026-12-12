@@ -457,12 +457,13 @@ function decodeVoice(id) {
 }
 async function decodeVoices() { await Promise.all(Object.keys(LINES).map(decodeVoice)); }
 const within = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
-let current = null, speaking = false;
+let current = null, speaking = false, sayNow = 0;
 function stopVoice() { try { current?.stop(); } catch (e) {} current = null; if ("speechSynthesis" in window) speechSynthesis.cancel(); }
 function say(id) {
   const text = LINES[id] || id;
   return new Promise(res => {
-    let done = false; const fin = () => { if (!done) { done = true; speaking = false; musicLevel(MUSIC_FULL); res(); } };
+    const me = ++sayNow;   // a line cut short by a newer one must not bring the music back up over it
+    let done = false; const fin = () => { if (!done) { done = true; if (me === sayNow) { speaking = false; musicLevel(MUSIC_FULL); } res(); } };
     if (!soundOn) { setTimeout(fin, 300 + text.length * 40); return; }
     stopVoice(); speaking = true; musicLevel(MUSIC_DUCK);
     const a = audio(), token = {}; current = token;
