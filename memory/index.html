@@ -132,6 +132,13 @@
   #celebStars i:nth-child(2) { animation-delay: .35s; font-size: 1.2em; margin-top: -.15em; } #celebStars i:nth-child(3) { animation-delay: .7s; }
   #celebTries { position: relative; display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: clamp(18px, 3vmin, 26px); }
   #celebTries svg { width: 1.4em; height: 1.4em; }
+  /* level log: tries, mistakes, time and score */
+  #celebTries { flex-wrap: wrap; justify-content: center; gap: clamp(6px, 1.2vmin, 12px); }
+  #celebTries .chip { display: inline-flex; align-items: center; gap: 6px; padding: .25em .7em; border-radius: 999px;
+               background: rgba(255,255,255,.85); border: 3px solid var(--ink); color: var(--ink); white-space: nowrap; }
+  #celebTries .chip small { font-size: .7em; font-weight: 700; opacity: .7; text-transform: uppercase; letter-spacing: .04em; }
+  #celebTries .chip.score { background: #ffd84d; }
+  #celebTries .chip.best::after { content: "Best!"; font-size: .65em; background: var(--ink); color: #fff; border-radius: 999px; padding: .1em .5em; }
   #celebNext { position: relative; margin-top: 4px; }
   #celebNext .ring { position: absolute; inset: -12px; width: calc(100% + 24px); height: calc(100% + 24px); transform: rotate(-90deg); pointer-events: none; }
   #celebNext .ring circle { fill: none; stroke: #ffd84d; stroke-width: 6; stroke-linecap: round; stroke-dasharray: 302; stroke-dashoffset: 302; }
@@ -567,7 +574,7 @@ const POSES = {
 };
 
 /* ---------- the game ---------- */
-let level = 0, first = null, lock = false, found = 0, misses = 0, gen = 0, cleared = -1;
+let level = 0, first = null, lock = false, found = 0, misses = 0, gen = 0, cleared = -1, tStart = 0, tEnd = 0;
 const pairsNow = () => LEVELS[level].pairs;
 // Rotation: every friend and every pose drawing gets its turn. Each board takes the friends that have been on the
 // fewest boards so far (ties in random order), so over a few games all 18 friends appear before anyone repeats much.
@@ -637,7 +644,7 @@ function layout() {
 addEventListener("resize", () => { if (!$("game").hidden) layout(); });
 
 async function deal() {
-  gen++; if (pending) { clearTimeout(pending.timer); pending = null; } first = null; lock = false; found = 0; misses = 0;
+  gen++; if (pending) { clearTimeout(pending.timer); pending = null; } first = null; lock = false; found = 0; misses = 0; tStart = tEnd = 0;
   show("game");
   playMusic("cheeky");
   const L = LEVELS[level];
@@ -677,6 +684,7 @@ $("board").addEventListener("click", async e => {
     if (open) { card.classList.remove("sel"); first = null; sfx.tap(); }
     return;
   }
+  if (!tStart) tStart = performance.now();                  // the level clock starts with the first tap
   const g = gen, t = ++tapSeq, still = () => g === gen && t === tapSeq;
   if (open) sfx.tap(); else { card.classList.add("up"); sfx.flip(); }
   card.classList.add("sel");
@@ -688,6 +696,7 @@ $("board").addEventListener("click", async e => {
     a.classList.add("done"); card.classList.add("done"); sfx.match(); sparkle(card); sparkle(a);
     found++; showTries();
     const last = found === pairsNow();
+    if (last) tEnd = performance.now();
     if (last) lock = true;                                  // the level is finished: let the friend speak, then celebrate
     await say(id + "_name"); if (g !== gen) return;
     if (last || still()) await say(id + "_found"); if (g !== gen) return;
@@ -714,6 +723,13 @@ function showTries() {
 // stars for the celebration: a perfect game is one turn per pair
 function starsFor(tries, pairs) { return tries <= Math.ceil(pairs * 1.5) ? 3 : tries <= pairs * 2.5 ? 2 : 1; }
 const stars = {};          // best stars per level, this visit only (nothing is stored)
+// score out of 1000: 70% for few mistakes (pairs / tries), 30% for speed (about 6 s per pair is full marks)
+function scoreFor(pairs, tries, secs) {
+  const acc = pairs / Math.max(pairs, tries), speed = Math.min(1, (pairs * 6) / Math.max(1, secs));
+  return Math.round(1000 * (0.7 * acc + 0.3 * speed));
+}
+const best = {};           // best score per level, this visit only
+const clock = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 async function win(g) {
   await sleep(300); if (g !== gen) return;
@@ -722,17 +738,24 @@ async function win(g) {
   cleared = Math.max(cleared, level);
   const L = LEVELS[level], tries = found + misses, st = starsFor(tries, L.pairs), last = level >= LEVELS.length - 1;
   stars[level] = Math.max(stars[level] || 0, st);
+  const secs = Math.max(1, ((tEnd || performance.now()) - (tStart || performance.now())) / 1000);
+  const score = scoreFor(L.pairs, tries, secs), isBest = best[level] !== undefined && score > best[level];
+  best[level] = Math.max(best[level] || 0, score);
   await sleep(900); if (g !== gen) return;
   // the celebration screen: a friend from this board dances, stars pop in, then the next level starts by itself
   const keys = [...document.querySelectorAll(".card")].map(c => c.querySelector(".pic img").getAttribute("src"));
   $("celebFriend").src = keys[Math.floor(Math.random() * keys.length)];
   $("celebTitle").textContent = last ? "Memory Champion!" : `Level ${level + 1} done!`;
   $("celebStars").innerHTML = [1, 2, 3].map(i => `<i class="${i <= st ? "on" : ""}">★</i>`).join("");
-  $("celebTries").innerHTML = `${PAW}<span>${tries} ${tries === 1 ? "try" : "tries"}</span>`;
+  $("celebTries").innerHTML =
+    `<span class="chip">${PAW}${tries} <small>${tries === 1 ? "try" : "tries"}</small></span>` +
+    `<span class="chip">✗ ${misses} <small>${misses === 1 ? "mistake" : "mistakes"}</small></span>` +
+    `<span class="chip">⏱ ${clock(secs)} <small>time</small></span>` +
+    `<span class="chip score${isBest ? " best" : ""}">★ ${score} <small>score</small></span>`;
   $("celebNext").setAttribute("aria-label", last ? "Choose a level" : "Next level");
   $("celebNext").classList.remove("go"); $("celebrate").hidden = false;
   confetti();
-  const wait = last ? 0 : 5;
+  const wait = last ? 0 : 7;                                  // a little longer, so grown-ups can read the log
   if (wait) { $("celebNext").style.setProperty("--wait", wait + "s"); void $("celebNext").offsetWidth; $("celebNext").classList.add("go"); }
   [1, 2, 3].slice(0, st).forEach(i => setTimeout(() => { if (g === gen) sfx.match(); }, 350 * i));
   await say("narr_win"); if (g !== gen) return;
