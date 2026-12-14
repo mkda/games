@@ -90,6 +90,21 @@
   @media (min-aspect-ratio: 5/4) { #levels .row { grid-template-columns: repeat(5, auto); } }
   @media (min-aspect-ratio: 3/2) { #levels .row { grid-template-columns: repeat(7, auto); } }
   @media (max-aspect-ratio: 4/5) { #levels .row { grid-template-columns: repeat(4, auto); } }
+  /* narrow phones held upright (e.g. Pixel 3a, 393 px): 4 tiles of at least 104 px don't fit, so use 3 narrower
+     columns and let the path scroll, with room above and below for the round corner buttons */
+  @media (max-width: 500px) and (orientation: portrait) {
+    #levels { justify-content: flex-start; overflow-y: auto; -webkit-overflow-scrolling: touch;
+              padding-top: calc(max(14px, env(safe-area-inset-top)) + 82px); padding-bottom: calc(max(14px, env(safe-area-inset-bottom)) + 82px); }
+    #levels .row { grid-template-columns: repeat(3, auto); gap: 18px 12px; padding-top: 14px; }
+    #levels .lvl { width: min(140px, calc((100vw - 32px - 24px) / 3)); }
+  }
+  /* short phones held sideways: keep the tiles between the round corner buttons, 5 per row, and scroll */
+  @media (max-height: 460px) and (orientation: landscape) {
+    #levels { justify-content: flex-start; overflow-y: auto; -webkit-overflow-scrolling: touch;
+              padding-left: calc(max(14px, env(safe-area-inset-left)) + 76px); padding-right: calc(max(14px, env(safe-area-inset-right)) + 76px); }
+    #levels .row { grid-template-columns: repeat(5, auto); gap: 18px 12px; padding: 14px 0; }
+    #levels .lvl { width: min(150px, calc((100vw - 180px - 48px) / 5)); }
+  }
   .lvl {
     position: relative; border: 5px solid var(--ink); background: var(--cream); border-radius: 24px; padding: 10px 8px 8px; cursor: pointer;
     box-shadow: 0 7px 0 rgba(90,59,38,.35); display: flex; flex-direction: column; align-items: center; gap: 8px;
